@@ -1,0 +1,7 @@
+langchain
+openai
+pinecone-client
+boto3
+pytest
+requests
+# Placeholder SDK names — replace with official packages for LangGraph/CrewAI/LangSmith when available
