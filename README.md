@@ -3,6 +3,31 @@
 A working prototype of a multi-agent system for autonomous drone fleet
 mission coordination, built with LangGraph.
 
+## Web console
+
+```bash
+pip install -r requirements-web.txt
+python webapp.py          # http://localhost:8080
+```
+
+Two views. **Fleet missions** runs any of four scenarios through the real
+agent graph and shows the resulting trace — including which ones escalate
+to human review and why. **Precision spray** renders the variable-rate
+plan for both mapped farm plots.
+
+Nothing is pre-baked: every number and every map is computed per request
+by the same code paths `demo.py` and `farm_demo.py` use.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Confidence threshold, planner mode, available scenarios |
+| `GET` | `/scenarios` | Scenario list with telemetry |
+| `POST` | `/mission/<id>` | Run a scenario, return plan + confidence + agent trace |
+| `GET` | `/farms` | Area, zones, spray plan and flight path per plot |
+| `GET` | `/farms/<id>/map.png` | Spray plan rendered over the satellite imagery |
+
+Deploy with `fly deploy` (`Dockerfile` and `fly.toml` included).
+
 ## What's real here
 
 - **Real multi-agent orchestration**: perception, planning, and execution

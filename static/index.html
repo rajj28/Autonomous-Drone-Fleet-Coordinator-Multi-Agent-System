@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drone Fleet Coordinator — Mission Console</title>
+<style>
+  :root {
+    --bg: #0e1114; --panel: #161a1f; --panel-2: #1c2128; --line: #282e37;
+    --ink: #e6e9ed; --ink-soft: #98a2ae; --ink-faint: #69727e;
+    --accent: #4dd0c0; --warn: #f0a955; --danger: #ff6b7a; --safe: #52c785;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.5; }
+  header { border-bottom: 1px solid var(--line); padding: 17px 26px; display: flex; align-items: baseline; gap: 13px; flex-wrap: wrap; }
+  header h1 { font-size: 16.5px; margin: 0; font-family: var(--mono); }
+  header .sub { color: var(--ink-soft); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header .meta { font-family: var(--mono); font-size: 11.5px; color: var(--ink-faint); }
+
+  nav { display: flex; gap: 3px; padding: 0 26px; border-bottom: 1px solid var(--line); }
+  nav button {
+    background: none; border: none; border-bottom: 2px solid transparent; color: var(--ink-soft);
+    font-family: var(--mono); font-size: 12.5px; padding: 11px 14px; cursor: pointer;
+  }
+  nav button:hover { color: var(--ink); }
+  nav button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 26px 60px; }
+  .tab[hidden] { display: none; }
+  .grid { display: grid; grid-template-columns: 340px minmax(0,1fr); gap: 20px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .panel h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-faint);
+    font-family: var(--mono); margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+  .panel .body { padding: 16px; }
+
+  .scn { display: flex; flex-direction: column; gap: 8px; }
+  .scn button {
+    text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 6px; padding: 11px 13px; cursor: pointer; font-family: var(--sans); font-size: 13.5px;
+  }
+  .scn button:hover:not(:disabled) { border-color: var(--accent); }
+  .scn button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .scn button:disabled { opacity: .55; cursor: wait; }
+  .scn button .tel { display: block; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); margin-top: 3px; }
+
+  .verdict { border-radius: 7px; padding: 15px; border: 1px solid var(--line); margin-bottom: 15px; }
+  .verdict.review { background: #f0a9551a; border-color: var(--warn); }
+  .verdict.auto { background: #52c7851a; border-color: var(--safe); }
+  .verdict.idle { color: var(--ink-faint); font-size: 13.5px; text-align: center; padding: 30px 15px; }
+  .verdict .label { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .verdict.review .label { color: var(--warn); }
+  .verdict.auto .label { color: var(--safe); }
+  .verdict .detail { font-size: 13px; color: var(--ink-soft); }
+
+  .trace { font-family: var(--mono); font-size: 11.5px; background: #0a0d10; border: 1px solid var(--line);
+    border-radius: 6px; padding: 12px; margin-bottom: 14px; overflow-x: auto; }
+  .trace .row { display: flex; gap: 10px; padding: 2px 0; white-space: nowrap; }
+  .trace .ag { color: var(--accent); min-width: 106px; }
+  .trace .ev { color: var(--ink-soft); }
+  .trace .row.hr .ag { color: var(--warn); }
+
+  pre { font-family: var(--mono); font-size: 11.5px; background: #0a0d10; border: 1px solid var(--line);
+    border-radius: 6px; padding: 12px; overflow: auto; max-height: 300px; margin: 0; color: #c2ccd6; white-space: pre-wrap; }
+
+  .farms { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 1000px) { .farms { grid-template-columns: 1fr; } }
+  .farms img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid var(--line); background: #0a0d10; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-bottom: 13px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
+  .stat .k { font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-faint); }
+  .stat .v { font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .stat .v.good { color: var(--safe); }
+
+  .zones { display: flex; gap: 6px; margin-bottom: 13px; font-size: 11.5px; font-family: var(--mono); flex-wrap: wrap; }
+  .zone { padding: 3px 9px; border-radius: 4px; }
+  .zone.h { background: #7fbf7f28; color: #9ad79a; }
+  .zone.m { background: #f2c14e28; color: #f0cd7c; }
+  .zone.s { background: #d1495b28; color: #e88a95; }
+
+  .note { font-size: 12px; color: var(--ink-faint); margin: 13px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+  .loading { color: var(--ink-faint); font-size: 13px; text-align: center; padding: 40px; font-family: var(--mono); }
+  footer { text-align: center; padding: 20px; color: var(--ink-faint); font-size: 11.5px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Drone Fleet Coordinator</h1>
+  <span class="sub">LangGraph multi-agent mission control</span>
+  <span class="spacer"></span>
+  <span class="meta" id="meta">connecting…</span>
+</header>
+
+<nav>
+  <button id="tabMissions" aria-selected="true" type="button">Fleet missions</button>
+  <button id="tabFarms" aria-selected="false" type="button">Precision spray</button>
+</nav>
+
+<main>
+  <section class="tab" id="paneMissions">
+    <div class="grid">
+      <div class="panel">
+        <h2>Scenarios</h2>
+        <div class="body">
+          <div class="scn" id="scenarios"><div class="loading">loading…</div></div>
+          <p class="note" id="thresholdNote"></p>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Agent execution</h2>
+        <div class="body">
+          <div class="verdict idle" id="verdict">Run a scenario to execute the agent graph.</div>
+          <div id="traceWrap" hidden>
+            <div class="trace" id="trace"></div>
+            <pre id="detail"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="paneFarms" hidden>
+    <div class="farms" id="farms"><div class="loading">loading farm plots…</div></div>
+  </section>
+</main>
+
+<footer>perception → planning → conditional human review → execution</footer>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var farmsLoaded = false;
+
+  fetch("/health").then(function (r) { return r.json(); }).then(function (h) {
+    $("meta").textContent = "threshold " + h.confidence_threshold +
+      " · planner: " + (h.llm_planner ? "GPT-4o-mini" : "deterministic");
+  }).catch(function () { $("meta").textContent = "unreachable"; });
+
+  function selectTab(which) {
+    var m = which === "missions";
+    $("tabMissions").setAttribute("aria-selected", m);
+    $("tabFarms").setAttribute("aria-selected", !m);
+    $("paneMissions").hidden = !m;
+    $("paneFarms").hidden = m;
+    if (!m && !farmsLoaded) { farmsLoaded = true; loadFarms(); }
+  }
+  $("tabMissions").addEventListener("click", function () { selectTab("missions"); });
+  $("tabFarms").addEventListener("click", function () { selectTab("farms"); });
+
+  fetch("/scenarios").then(function (r) { return r.json(); }).then(function (d) {
+    $("thresholdNote").textContent =
+      "Plans scoring below " + d.confidence_threshold +
+      " confidence route to human review instead of executing.";
+    $("scenarios").innerHTML = "";
+    d.scenarios.forEach(function (s) {
+      var b = document.createElement("button");
+      b.type = "button";
+      var t = s.telemetry;
+      var bits = [];
+      if (t.battery_pct !== undefined) bits.push("battery " + t.battery_pct + "%");
+      if (t.anomaly_detected) bits.push("anomaly");
+      if (t.near_restricted_zone) bits.push("restricted zone");
+      if (t.mission_type) bits.push(t.mission_type);
+      b.innerHTML = s.name + '<span class="tel">' + bits.join(" · ") + "</span>";
+      b.addEventListener("click", function () { runMission(s.id, b); });
+      $("scenarios").appendChild(b);
+    });
+  });
+
+  function runMission(id, btn) {
+    var all = $("scenarios").querySelectorAll("button");
+    all.forEach(function (x) { x.disabled = true; });
+    $("verdict").className = "verdict idle";
+    $("verdict").textContent = "Executing agent graph…";
+    $("traceWrap").hidden = true;
+
+    fetch("/mission/" + id, { method: "POST" })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res.error) throw new Error(res.error);
+        var review = res.requires_human_review;
+        $("verdict").className = "verdict " + (review ? "review" : "auto");
+        $("verdict").innerHTML =
+          '<div class="label">' + (review ? "ESCALATED TO HUMAN REVIEW" : "AUTO-EXECUTED") + "</div>" +
+          '<div class="detail">' + res.scenario + " — planner confidence " +
+          res.confidence + (review ? ", below threshold" : ", above threshold") +
+          (res.human_decision ? "; operator " + res.human_decision : "") + "</div>";
+
+        $("trace").innerHTML = res.trace.map(function (t) {
+          var hr = t.agent === "human_review" ? " hr" : "";
+          return '<div class="row' + hr + '"><span class="ag">' + t.agent +
+                 '</span><span class="ev">' + t.event + "</span></div>";
+        }).join("");
+
+        var detail = { plan: res.plan, retrieved_sops: res.context, result: res.result };
+        $("detail").textContent = JSON.stringify(detail, null, 2);
+        $("traceWrap").hidden = false;
+      })
+      .catch(function (e) {
+        $("verdict").className = "verdict idle";
+        $("verdict").textContent = "Failed: " + e.message;
+      })
+      .finally(function () { all.forEach(function (x) { x.disabled = false; }); });
+  }
+
+  function loadFarms() {
+    fetch("/farms").then(function (r) { return r.json(); }).then(function (d) {
+      $("farms").innerHTML = d.farms.map(function (f) {
+        var s = f.spray, z = f.zones;
+        return '<div class="panel"><h2>' + f.name + '</h2><div class="body">' +
+          '<div class="stats">' +
+            '<div class="stat"><div class="k">Mapped area</div><div class="v">' + f.area.acres + ' acres</div></div>' +
+            '<div class="stat"><div class="k">Land-record units</div><div class="v">' + f.area.acre_guntha + '</div></div>' +
+            '<div class="stat"><div class="k">Chemical saved</div><div class="v good">' + s.savings_pct + '%</div></div>' +
+            '<div class="stat"><div class="k">Flight</div><div class="v">' + f.path_km + ' km · ' + f.est_flight_min + ' min</div></div>' +
+          '</div>' +
+          '<div class="zones">' +
+            '<span class="zone h">' + z.healthy + ' healthy</span>' +
+            '<span class="zone m">' + z.moderate + ' moderate</span>' +
+            '<span class="zone s">' + z.stressed + ' stressed</span>' +
+          '</div>' +
+          '<img src="/farms/' + f.id + '/map.png" alt="Spray plan for ' + f.name + '" loading="lazy">' +
+          '<p class="note">' + s.variable_rate_litres + ' L variable-rate vs ' + s.uniform_litres +
+          ' L uniform. Scale calibrated at ' + f.m_per_px + ' m/pixel from the recorded area; ' +
+          'zoning from Excess Green normalised within the plot (spread ' + f.exg_spread + ').</p>' +
+          '</div></div>';
+      }).join("");
+    }).catch(function (e) {
+      $("farms").innerHTML = '<div class="loading">Failed to load: ' + e.message + '</div>';
+    });
+  }
+})();
+</script>
+</body>
+</html>
