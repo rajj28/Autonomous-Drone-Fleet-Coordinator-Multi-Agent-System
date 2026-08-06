@@ -40,8 +40,10 @@ Deploy with `fly deploy` (`Dockerfile` and `fly.toml` included).
 - **Real RAG retrieval**: TF-IDF + cosine similarity over a seeded set of
   site SOPs (`vectorstore.py`) -- genuinely returns relevant documents for
   a query, it's just a local index rather than a live Pinecone one.
-- **Real LLM planning (optional)**: if you set `OPENAI_API_KEY`, the
-  planning agent reasons over telemetry + retrieved SOPs with GPT-4o-mini.
+- **Real LLM planning**: set `GROQ_API_KEY` (Llama 3.3 70B via Groq's
+  OpenAI-compatible endpoint) or `OPENAI_API_KEY` (gpt-4o-mini) and the
+  planning agent reasons over telemetry + retrieved SOPs; `/health` reports
+  which provider is live.
   Without a key, it falls back to a deterministic heuristic planner so the
   whole thing still runs fully offline.
 - **Tests that check the interesting behavior**, not just imports -- the
@@ -66,7 +68,7 @@ Deploy with `fly deploy` (`Dockerfile` and `fly.toml` included).
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env   # optional -- add OPENAI_API_KEY to use real GPT-4o-mini planning
+cp .env.example .env   # optional -- add GROQ_API_KEY or OPENAI_API_KEY for LLM planning
 python demo.py
 ```
 
@@ -79,13 +81,50 @@ Run the tests with `pytest`.
 ## Architecture
 
 ```
-telemetry -> [Perception] -> [Planning] -- confidence >= 0.6? --+
-                                              |                  |
-                                             no                 yes
-                                              |                  |
-                                              v                  v
-                                       [Human Review]  ----> [Execution]
+telemetry -> [Perception] -> [Planning] -> [Safety envelope] -- >= 0.6? --+
+                                                  |                        |
+                                                 no                       yes
+                                                  |                        |
+                                                  v                        v
+                                           [Human Review] --------> [Execution]
 ```
+
+## Why the safety envelope exists
+
+Wiring in a real LLM planner (Groq / Llama 3.3 70B) exposed a hole in the
+original design. The model returned well-formed, confident JSON for missions
+that are plainly unsafe:
+
+| Scenario | LLM confidence | Escalated? |
+|---|---|---|
+| Routine patrol | 0.90 | no — correct |
+| **Battery at 14%** | **0.80** | **no — wrong** |
+| **Anomaly near restricted zone** | **0.70** | **no — wrong** |
+
+Both sat above the 0.6 threshold, so the human-in-the-loop path never fired.
+The failure is not that the model was uncertain — it is that it was
+*confidently wrong in well-formed JSON*, which no schema check catches.
+
+So model confidence can't be what gates autonomy. `SAFETY_RULES` in
+`graph.py` evaluate telemetry deterministically, outside the planner, and can
+only ever clamp confidence **downward**:
+
+| Rule | Trigger | Ceiling |
+|---|---|---|
+| `battery_critical` | battery < 20% | 0.30 |
+| `restricted_zone` | within restricted-zone margin | 0.35 |
+| `anomaly_detected` | anomaly present | 0.40 |
+
+Most restrictive rule wins. State carries both the raw planner confidence and
+the rules that fired, so a trace shows where the decision was actually made:
+
+```
+perception -> planning -> safety -> planning -> human_review -> execution
+```
+
+Unparseable LLM output fails to 0.0 confidence — toward a human, never toward
+execution. `tests/test_safety.py` asserts that unsafe telemetry escalates even
+when the planner claims 1.0 certainty.
 
 State (telemetry, retrieved SOP context, plan, confidence) is shared
 across every node via LangGraph's state channel -- that's the "shared
