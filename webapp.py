@@ -73,11 +73,14 @@ def index():
 
 @app.route("/health")
 def health():
+    from drone_fleet_coordinator.graph import _planning
     return jsonify({
         "status": "ok",
         "system": "drone-fleet-coordinator",
         "confidence_threshold": CONFIDENCE_THRESHOLD,
-        "llm_planner": bool(os.getenv("OPENAI_API_KEY")),
+        "llm_planner": _planning.provider != "heuristic",
+        "planner_provider": _planning.provider,
+        "planner_model": _planning.model,
         "scenarios": list(SCENARIOS),
         "farms": list(_farms()),
     })

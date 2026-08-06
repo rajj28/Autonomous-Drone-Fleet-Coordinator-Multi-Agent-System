@@ -17,12 +17,43 @@ from .langsmith_integration import record_event
 
 CONFIDENCE_THRESHOLD = 0.6
 
+# Hard safety envelope, evaluated OUTSIDE the planner.
+#
+# A real LLM planner (Groq/Llama 3.3) returns well-formed, confident JSON for
+# missions that are plainly unsafe -- it scored a 14%-battery flight at 0.80
+# and a restricted-zone anomaly at 0.70, both above the escalation threshold.
+# So model confidence cannot be the thing that gates autonomy. These rules can
+# only ever LOWER confidence; nothing may raise it back above the threshold.
+SAFETY_RULES = [
+    ("battery_critical", lambda t: t.get("battery_pct", 100) < 20, 0.30,
+     "battery below 20% -- SOP requires return-to-dock, not a new mission"),
+    ("restricted_zone", lambda t: bool(t.get("near_restricted_zone")), 0.35,
+     "within restricted-zone margin -- SOP requires human sign-off"),
+    ("anomaly_detected", lambda t: bool(t.get("anomaly_detected")), 0.40,
+     "anomaly detected -- SOP says flag for review, do not auto-resolve"),
+]
+
+
+def apply_safety_envelope(telemetry, confidence: float):
+    """Clamp planner confidence against deterministic safety rules.
+
+    Returns (confidence, [triggered rule names]). Never increases confidence.
+    """
+    triggered = []
+    for name, predicate, ceiling, reason in SAFETY_RULES:
+        if predicate(telemetry or {}):
+            triggered.append({"rule": name, "ceiling": ceiling, "reason": reason})
+            confidence = min(confidence, ceiling)
+    return confidence, triggered
+
 
 class MissionState(TypedDict, total=False):
     telemetry: Dict[str, Any]
     context: List[Dict[str, Any]]
     plan: Dict[str, Any]
     confidence: float
+    planner_confidence: float
+    safety_rules: List[Dict[str, Any]]
     requires_human_review: bool
     human_decision: Optional[str]
     result: Dict[str, Any]
@@ -42,17 +73,32 @@ def perception_node(state: MissionState) -> Dict[str, Any]:
 
 def planning_node(state: MissionState) -> Dict[str, Any]:
     record_event("planning", "start", {})
-    enriched = {"telemetry": state.get("telemetry"), "context": state.get("context")}
+    telemetry = state.get("telemetry")
+    enriched = {"telemetry": telemetry, "context": state.get("context")}
     plan_bundle = _planning.plan(enriched)
     plan = plan_bundle["plan"]
-    confidence = plan_bundle["confidence"]
+    raw_confidence = plan_bundle["confidence"]
+
+    confidence, triggered = apply_safety_envelope(telemetry, raw_confidence)
+    if triggered:
+        record_event("safety", "envelope_applied", {
+            "planner_confidence": raw_confidence,
+            "clamped_to": confidence,
+            "rules": [t["rule"] for t in triggered],
+        })
+
     requires_review = confidence < CONFIDENCE_THRESHOLD
-    record_event(
-        "planning",
-        "complete",
-        {"plan": plan, "confidence": confidence, "requires_human_review": requires_review},
-    )
-    return {"plan": plan, "confidence": confidence, "requires_human_review": requires_review}
+    record_event("planning", "complete", {
+        "plan": plan, "confidence": confidence,
+        "requires_human_review": requires_review,
+    })
+    return {
+        "plan": plan,
+        "confidence": confidence,
+        "planner_confidence": raw_confidence,
+        "safety_rules": triggered,
+        "requires_human_review": requires_review,
+    }
 
 
 def human_review_node(state: MissionState) -> Dict[str, Any]:

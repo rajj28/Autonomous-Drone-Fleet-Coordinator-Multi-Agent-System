@@ -1,24 +1,45 @@
 """Planning agent: turns perception + retrieved SOP context into a mission
 plan with a confidence score.
 
-If OPENAI_API_KEY is set, uses a real GPT-4o-mini call (via LangChain) to
-reason over the retrieved SOPs and telemetry. Otherwise falls back to a
-deterministic heuristic planner so the demo always runs offline.
+Uses a real LLM when one is configured, and a deterministic heuristic
+planner otherwise, so the demo always runs offline with no keys.
+
+Provider is chosen by whichever key is present:
+  GROQ_API_KEY    -> Groq (OpenAI-compatible endpoint, Llama 3.3 70B)
+  OPENAI_API_KEY  -> OpenAI (gpt-4o-mini)
+
+Both go through langchain_openai.ChatOpenAI; Groq only needs a base_url,
+which is why supporting it costs one extra argument rather than a second
+code path.
 """
 import os
 import json
 from typing import Dict, Any
 
+_GROQ_KEY = os.getenv("GROQ_API_KEY")
 _OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 
 class PlanningAgent:
     def __init__(self, name: str = "planning"):
         self.name = name
         self._llm = None
-        if _OPENAI_KEY:
+        self.provider = "heuristic"
+        self.model = None
+
+        if _GROQ_KEY:
             from langchain_openai import ChatOpenAI
-            self._llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+            self._llm = ChatOpenAI(model=GROQ_MODEL, temperature=0,
+                                   api_key=_GROQ_KEY, base_url=GROQ_BASE_URL)
+            self.provider, self.model = "groq", GROQ_MODEL
+        elif _OPENAI_KEY:
+            from langchain_openai import ChatOpenAI
+            self._llm = ChatOpenAI(model=OPENAI_MODEL, temperature=0)
+            self.provider, self.model = "openai", OPENAI_MODEL
 
     def plan(self, enriched_perception: Dict[str, Any]) -> Dict[str, Any]:
         telemetry = enriched_perception.get("telemetry", {})
@@ -58,16 +79,22 @@ class PlanningAgent:
             "safe to auto-execute without a human), reasoning (short string).\n\n"
             f"Telemetry: {json.dumps(telemetry)}\n\nRelevant SOPs:\n{sop_text}"
         )
-        response = self._llm.invoke(prompt)
         try:
+            response = self._llm.invoke(prompt)
             content = response.content.strip()
             if content.startswith("```"):
                 content = content.strip("`").split("\n", 1)[-1]
+            # Some models wrap JSON in prose; take the outermost object.
+            start, end = content.find("{"), content.rfind("}")
+            if start != -1 and end > start:
+                content = content[start:end + 1]
             parsed = json.loads(content)
-        except (json.JSONDecodeError, AttributeError):
-            # LLM didn't return clean JSON -- fail safe to human review
+        except Exception:
+            # Unparseable output, or the provider was unreachable. Either way
+            # this must fail toward a human, never toward autonomous execution.
             return {
-                "plan": {"mission": "unparsed_llm_output", "waypoints": [], "altitude_m": 0},
+                "plan": {"mission": "unparsed_llm_output", "waypoints": [], "altitude_m": 0,
+                         "reasoning": f"{self.provider} planner returned no usable plan"},
                 "confidence": 0.0,
             }
         plan = {
@@ -75,8 +102,13 @@ class PlanningAgent:
             "waypoints": parsed.get("waypoints", [telemetry.get("location", "unknown")]),
             "altitude_m": parsed.get("altitude_m", 30),
             "reasoning": parsed.get("reasoning", ""),
+            "planner": f"{self.provider}:{self.model}",
         }
-        return {"plan": plan, "confidence": float(parsed.get("confidence", 0.5))}
+        try:
+            confidence = float(parsed.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        return {"plan": plan, "confidence": max(0.0, min(1.0, confidence))}
 
     def _plan_heuristic(self, telemetry, context) -> Dict[str, Any]:
         """Deterministic fallback planner -- no LLM call required."""

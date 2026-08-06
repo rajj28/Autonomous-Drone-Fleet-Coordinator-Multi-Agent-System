@@ -139,7 +139,7 @@
 
   fetch("/health").then(function (r) { return r.json(); }).then(function (h) {
     $("meta").textContent = "threshold " + h.confidence_threshold +
-      " · planner: " + (h.llm_planner ? "GPT-4o-mini" : "deterministic");
+      " · planner: " + (h.llm_planner ? h.planner_model : "deterministic");
   }).catch(function () { $("meta").textContent = "unreachable"; });
 
   function selectTab(which) {
