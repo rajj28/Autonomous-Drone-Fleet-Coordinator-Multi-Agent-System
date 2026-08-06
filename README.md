@@ -1,18 +1,147 @@
-# Autonomous Drone Fleet Coordinator (Scaffold)
+# Autonomous Drone Fleet Coordinator
 
-This repository is a starter scaffold for a multi-agent drone fleet coordinator.
+A working prototype of a multi-agent system for autonomous drone fleet
+mission coordination, built with LangGraph.
 
-Features included in this scaffold:
-- Agent stubs: perception, planning, execution
-- Minimal RAG pipeline and Pinecone wrapper (stubs)
-- LangSmith observability hooks (print-based stub)
-- AWS Lambda handler entrypoint (`lambda_handler.py`)
-- CI workflow that runs tests on push
+## What's real here
 
-Next steps to make this production-ready:
-- Replace stubbed Pinecone and LangSmith calls with official SDKs and credentials
-- Implement secure, authenticated drone control client
-- Harden human-in-the-loop escalation and confidence thresholds
-- Package and deploy to AWS Lambda (or container) with GPU-optimized inference if required
+- **Real multi-agent orchestration**: perception, planning, and execution
+  are separate LangGraph nodes sharing state through the graph, not just
+  sequential function calls. See `drone_fleet_coordinator/graph.py`.
+- **Real human-in-the-loop routing**: the planning agent outputs a
+  confidence score; anything below 0.6 is routed to a `human_review` node
+  instead of auto-executing. See the conditional edge in `graph.py` and
+  `tests/test_graph.py::test_low_battery_triggers_human_review`.
+- **Real RAG retrieval**: TF-IDF + cosine similarity over a seeded set of
+  site SOPs (`vectorstore.py`) -- genuinely returns relevant documents for
+  a query, it's just a local index rather than a live Pinecone one.
+- **Real LLM planning (optional)**: if you set `OPENAI_API_KEY`, the
+  planning agent reasons over telemetry + retrieved SOPs with GPT-4o-mini.
+  Without a key, it falls back to a deterministic heuristic planner so the
+  whole thing still runs fully offline.
+- **Tests that check the interesting behavior**, not just imports -- the
+  human-in-the-loop routing and retrieval relevance are both covered.
 
-See the `drone_fleet_coordinator` package for code.
+## What's intentionally simplified, and why
+
+- **Vector store is local (TF-IDF), not live Pinecone.** Swapping it is a
+  ~20-line change in `vectorstore.py` -- the `query()` signature the rest
+  of the system depends on doesn't change. Kept local so this repo runs
+  with zero API keys and zero external services.
+- **Drone control is simulated (`drone_api.py`).** There's no physical
+  drone or fleet-management connection here -- `execute_mission()` returns
+  a simulated acknowledgement. The interface matches what a real
+  authenticated fleet-control client would expose.
+- **Not deployed to AWS Lambda.** `lambda_handler.py` is the intended
+  production entrypoint and calls the same `run_mission()` graph the demo
+  uses, but it isn't currently live on AWS -- running it requires
+  packaging and IAM setup that wasn't the focus of this prototype.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env   # optional -- add OPENAI_API_KEY to use real GPT-4o-mini planning
+python demo.py
+```
+
+Runs three scenarios (routine patrol, low-battery, thermal-anomaly-near-
+restricted-zone) through the graph and prints the full agent trace,
+including which ones get escalated to human review and why.
+
+Run the tests with `pytest`.
+
+## Architecture
+
+```
+telemetry -> [Perception] -> [Planning] -- confidence >= 0.6? --+
+                                              |                  |
+                                             no                 yes
+                                              |                  |
+                                              v                  v
+                                       [Human Review]  ----> [Execution]
+```
+
+State (telemetry, retrieved SOP context, plan, confidence) is shared
+across every node via LangGraph's state channel -- that's the "shared
+memory" the agents coordinate through.
+
+## Precision spray mission — farm mapping (`spray_demo.py`)
+
+A second, fully-offline mission type on the same platform: map a farm
+boundary, compute its acreage, zone it by crop health, and generate a
+variable-rate fertilizer spray plan with a serpentine flight path.
+
+```bash
+python spray_demo.py
+```
+
+Prints the mission report and writes `spray_map.png` — the field grid
+coloured by spray dose, with boundary and flight path.
+
+**What's real:** area from the GPS boundary polygon (shoelace formula
+over a local projection — sub-0.1% error at field scale; reported in
+m² / hectares / acres / acre-guntha, the units a Maharashtra 7/12 land
+record uses); grid decomposition with point-in-polygon tests;
+variable-rate dosing with computed chemical savings vs uniform spraying;
+serpentine coverage path with distance and flight-time estimates. The
+coordinator's planning agent dispatches this as a `precision_spray`
+mission type through the same LangGraph graph — `demo.py` scenario 4.
+
+**What's simplified:** the per-cell crop-health index is a deterministic
+synthetic NDVI stand-in (a real pipeline would sample NDVI/NDRE from
+multispectral imagery per cell — the planner interface doesn't change);
+no spray-hardware control; the path is grid-serpentine, not
+headland-optimized. Measuring area needs no land document — geometry
+does it once you have the GPS boundary; a 7/12 extract is the legal
+record you'd cross-check against, not a measurement input.
+
+## Real farmer plots from satellite imagery (`farm_demo.py`)
+
+Two actual 3-acre plots (ISRO Bhuvan and satellite imagery), traced,
+zoned, and planned:
+
+```bash
+python farm_demo.py
+```
+
+Writes `spray_map_farmer1.png` / `spray_map_farmer2.png` — the spray plan
+and flight path overlaid on the real imagery.
+
+| Plot | Area | Zones (healthy/moderate/stressed) | Plan |
+|---|---|---|---|
+| farmer-1-kolhapur-bhuvan | 3.0 acres | 49 / 42 / 30 | 51.0 L vs 121.0 L uniform → 57.9% saved |
+| farmer-2-riverside-sugarcane | 3.0 acres | 49 / 43 / 30 | 51.5 L vs 122.0 L uniform → 57.8% saved |
+
+**Scale calibration.** The images carry no georeference, so metres-per-pixel
+is recovered from the plot's *recorded* area (the 7/12 figure):
+`mpp = sqrt(area_m2 / polygon_pixel_area)`. One consequence worth being
+explicit about: tracing imprecision then cannot change the reported area —
+it is pinned to the record — it only affects shape fidelity. A
+georeferenced export or a drone survey makes the measurement independent
+of the record instead.
+
+**Zoning is relative, and the savings figure is a policy choice.** Crop
+health here is Excess Green (`ExG = 2G − R − B`) from the visible bands —
+a proxy for vigour, not calibrated NDVI. It is normalised against *the
+plot's own pixels*, not the whole frame: normalising against the frame
+made a plot ringed by dense vegetation read as uniformly stressed (a
+regression now covered by `test_zoning_is_relative_to_each_plot`). Because
+the index is relative, cells are dosed by **need ranking** within the field
+— fully treat the worst 25%, half-treat the next 35%, skip the rest — so
+the ~58% saving follows from that dosing policy rather than from a
+discovered agronomic fact. Whether it holds yield needs field trials.
+Each field also reports `exg_spread` / `is_uniform`, because relative
+zoning would otherwise manufacture zones out of noise on a genuinely
+uniform plot.
+
+## Roadmap to production
+
+- Swap `vectorstore.py` for a real Pinecone index over embedded site maps
+  and SOP documents.
+- Swap `drone_api.py` for an authenticated client against a real fleet
+  control API.
+- Package `lambda_handler.py` for AWS Lambda, add batching for
+  GPU-optimized inference under real mission load.
+- Add persistent mission-history memory (currently in-process only) so
+  agents can reason over past missions at a site, not just the current one.

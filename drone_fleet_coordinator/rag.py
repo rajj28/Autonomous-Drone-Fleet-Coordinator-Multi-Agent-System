@@ -1,10 +1,8 @@
-"""RAG pipeline: ground queries against Pinecone and LLM(s)."""
-from typing import List
+"""RAG pipeline: ground agent queries against site SOPs / mission docs."""
+from typing import List, Dict
 from .vectorstore import query
 
 
-def retrieve_context(query_text: str, top_k: int = 5) -> List[dict]:
-    # Retrieve nearest vectors (site maps, SOPs, etc.)
-    hits = query(index_name="default", text=query_text, top_k=top_k)
-    # In a full system, call an LLM to synthesize the retrieved docs
-    return hits
+def retrieve_context(query_text: str, top_k: int = 3) -> List[Dict]:
+    """Retrieve the most relevant SOP/site-context documents for a query."""
+    return query(index_name="default", text=query_text, top_k=top_k)

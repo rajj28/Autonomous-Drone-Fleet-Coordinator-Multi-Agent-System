@@ -1,7 +1,11 @@
-langchain
-openai
-pinecone-client
-boto3
-pytest
-requests
-# Placeholder SDK names — replace with official packages for LangGraph/CrewAI/LangSmith when available
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langsmith>=0.1.0
+scikit-learn>=1.3.0
+numpy>=1.24.0
+matplotlib>=3.8.0
+pillow>=10.0.0
+python-dotenv>=1.0.0
+boto3>=1.34.0
+pytest>=8.0.0

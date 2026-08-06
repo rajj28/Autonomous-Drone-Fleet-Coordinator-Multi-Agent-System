@@ -1,27 +1,14 @@
-"""AWS Lambda handler for batching agent requests.
+"""AWS Lambda handler for the drone fleet coordinator.
 
-This is a lightweight entry point suitable for AWS Lambda. Replace stubs
-with production code and ensure requirements are packaged for Lambda.
+Not currently deployed -- this is the intended production entrypoint,
+kept in sync with the local graph in drone_fleet_coordinator/graph.py so
+deploying it later is a packaging exercise, not a rewrite.
 """
 import json
-from drone_fleet_coordinator.agents import PerceptionAgent, PlanningAgent, ExecutionAgent
-from drone_fleet_coordinator.drone_api import DroneControlClient
-from drone_fleet_coordinator.langsmith_integration import record_event
+from drone_fleet_coordinator.graph import run_mission
 
 
 def handler(event, context):
-    # Simple event-driven handler expecting telemetry in event['telemetry']
     telemetry = event.get("telemetry", {})
-    record_event("lambda", "invoke", {"telemetry_present": bool(telemetry)})
-
-    p = PerceptionAgent()
-    enriched = p.gather(telemetry)
-    pl = PlanningAgent()
-    plan = pl.plan(enriched)
-    drone_client = DroneControlClient()
-    ex = ExecutionAgent(drone_client)
-    result = ex.execute(plan)
-
-    record_event("lambda", "complete", {"status": result.get("result", {}).get("status")})
-
-    return {"statusCode": 200, "body": json.dumps(result)}
+    final_state = run_mission(telemetry)
+    return {"statusCode": 200, "body": json.dumps(final_state, default=str)}
