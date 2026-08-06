@@ -189,9 +189,11 @@ def load_farmer_fields() -> List[ImageField]:
         ImageField(
             "farmer-1-kolhapur-bhuvan",
             os.path.join(_DATA_DIR, "farm1_bhuvan.png"),
+            # Traced to follow the plot boundary already measured in Bhuvan,
+            # including the notch that excludes the farmstead building.
             [
-                (0.500, 0.441), (0.575, 0.452), (0.572, 0.694),
-                (0.537, 0.708), (0.534, 0.603), (0.493, 0.481),
+                (0.494, 0.442), (0.573, 0.447), (0.572, 0.702),
+                (0.541, 0.702), (0.541, 0.594), (0.492, 0.632),
             ],
             3 * M2_PER_ACRE,
         ),
@@ -199,7 +201,7 @@ def load_farmer_fields() -> List[ImageField]:
             "farmer-2-riverside-sugarcane",
             os.path.join(_DATA_DIR, "farm2_satellite.png"),
             [
-                (0.196, 0.414), (0.736, 0.243), (0.690, 0.676), (0.233, 0.778),
+                (0.185, 0.366), (0.642, 0.235), (0.692, 0.563), (0.233, 0.716),
             ],
             3 * M2_PER_ACRE,
         ),

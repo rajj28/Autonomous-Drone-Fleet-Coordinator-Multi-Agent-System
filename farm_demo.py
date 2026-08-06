@@ -21,7 +21,7 @@ ZONE_COLOURS = {0.0: "#7fbf7f", 50.0: "#f2c14e", 100.0: "#d1495b"}
 
 
 def render(field, cells, spray, path, out_path):
-    fig, ax = plt.subplots(figsize=(10, 7))
+    fig, ax = plt.subplots(figsize=(9, 8))
     w_m = field.img_w * field.m_per_px
     h_m = field.img_h * field.m_per_px
     ax.imshow(field.pixels.astype("uint8"), extent=[0, w_m, 0, h_m])
@@ -47,6 +47,15 @@ def render(field, cells, spray, path, out_path):
     sx = [w["xy"][0] for w in path["waypoints"] if w["spray_on"]]
     sy = [w["xy"][1] for w in path["waypoints"] if w["spray_on"]]
     ax.scatter(sx, sy, s=6, color="#1d3557", zorder=5)
+
+    # Frame the plot, not the whole satellite tile: the imagery extends far
+    # past the field, and an unzoomed view renders the zones unreadably small.
+    fx = [p[0] for p in field.boundary_xy]
+    fy = [p[1] for p in field.boundary_xy]
+    pad = 0.18 * max(max(fx) - min(fx), max(fy) - min(fy))
+    ax.set_xlim(min(fx) - pad, max(fx) + pad)
+    ax.set_ylim(min(fy) - pad, max(fy) + pad)
+    ax.set_aspect("equal")
 
     area = field.area_report()
     ax.set_title(

@@ -110,8 +110,12 @@ and flight path overlaid on the real imagery.
 
 | Plot | Area | Zones (healthy/moderate/stressed) | Plan |
 |---|---|---|---|
-| farmer-1-kolhapur-bhuvan | 3.0 acres | 49 / 42 / 30 | 51.0 L vs 121.0 L uniform → 57.9% saved |
+| farmer-1-kolhapur-bhuvan | 3.0 acres | 51 / 45 / 32 | 54.5 L vs 128.0 L uniform → 57.4% saved |
 | farmer-2-riverside-sugarcane | 3.0 acres | 49 / 43 / 30 | 51.5 L vs 122.0 L uniform → 57.8% saved |
+
+Boundaries are traced by hand against the plot outline already measured in
+the source imagery, so shape fidelity is limited by that tracing — see the
+scale note below for why the *area* is unaffected.
 
 **Scale calibration.** The images carry no georeference, so metres-per-pixel
 is recovered from the plot's *recorded* area (the 7/12 figure):
